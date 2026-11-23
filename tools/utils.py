@@ -37,7 +37,7 @@ def rgba2argb(rgba,alpha_factor):
     """
 
     # Create a list with the values inside the string
-    band_values = rgba.split(',')
+    band_values = rgba.split(',')[:4]  # newer QGIS appends ',rgb:r,g,b,a' floats; keep the 0-255 RGBA ints
     # Remove alpha values of the end of the list and append it in the beginning
     alpha = band_values.pop()
     band_values.insert(0, alpha)

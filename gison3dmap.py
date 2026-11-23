@@ -23,10 +23,11 @@
 import os.path, sys, re
 
 from qgis.PyQt.QtCore import QTranslator, QCoreApplication
-from qgis.PyQt.QtWidgets import QAction
+from qgis.PyQt.QtWidgets import QAction, QMenu, QToolButton
 from qgis.PyQt.QtGui import QIcon
 
-from qgis.core import QgsApplication, QgsSettings
+from qgis.core import (Qgis, QgsApplication, QgsProject, QgsLayerTree,
+                       QgsVectorLayer, QgsRasterLayer)
 
 from gison3dmap.gison3dmap_dialog import gison3dmapDialog
 from gison3dmap.config_dialog import configDialog
@@ -90,7 +91,6 @@ class gison3dmap:
         """
         # noinspection PyTypeChecker,PyArgumentList,PyCallByClass
         return QCoreApplication.translate('gison3dmap', message)
-
 
     def add_action(
         self,
@@ -202,8 +202,18 @@ class gison3dmap:
             callback=self.configuration,
             parent=self.iface.mainWindow())
 
+        # Map theme dropdown: menu is rebuilt each time it opens so it follows project changes
+        self.theme_menu = QMenu(self.iface.mainWindow())
+        self.theme_menu.aboutToShow.connect(self.populateThemeMenu)
+        self.theme_button = QToolButton()
+        self.theme_button.setIcon(QIcon(os.path.join(self.plugin_dir, 'icons', 'cmdAllLayers.png')))
+        self.theme_button.setToolTip(self.tr('Tema de mapa'))
+        self.theme_button.setMenu(self.theme_menu)
+        self.theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.actions.append(self.toolbar.addWidget(self.theme_button))
+
         # connect signals for button behavior
-        self.iface.currentLayerChanged['QgsMapLayer *'].connect(self.toggle)
+        self.iface.currentLayerChanged.connect(self.toggle)
         self.canvas.selectionChanged.connect(self.toggle)
         self.canvas.mapCanvasRefreshed.connect(self.toggle)
 
@@ -236,19 +246,19 @@ class gison3dmap:
             self.send_Selection_action.setEnabled(False)
             self.send_Layer_action.setEnabled(False)
 
-        elif self.current_node.nodeType() == 1:
+        elif QgsLayerTree.isLayer(self.current_node):
             #In this case the node is a QgsLayerTree
             layer = self.current_node.layer()
 
             # Check if it is possible to use selection command
-            if layer.type() == layer.VectorLayer and layer.selectedFeatureCount() > 0:
+            if isinstance(layer, QgsVectorLayer) and layer.selectedFeatureCount() > 0:
                 self.send_Selection_action.setEnabled(True)
             else:
                 self.send_Selection_action.setEnabled(False)
 
             self.send_Layer_action.setEnabled(True)
 
-        elif self.current_node.nodeType() == 0:
+        elif QgsLayerTree.isGroup(self.current_node):
             #In this case the node is a QgsLayerGroup
             self.send_Selection_action.setEnabled(False)
 
@@ -287,7 +297,7 @@ class gison3dmap:
 
         if layer_legend:
             # Get IDs from selected Features
-            ids = layer.selectedFeaturesIds()
+            ids = layer.selectedFeatureIds()
             ids = [id + 1 for id in ids]
             #convert the list to a string to use in LAYERID command
             ids_str = ','.join(map(str, ids))
@@ -308,58 +318,62 @@ class gison3dmap:
             tocontroller.send_messages(commands)
         else:
             error_msg = 'The following layer is not compatible with gison3dmap: ' + layer.name()
-            self.iface.messageBar().pushMessage('gison3dmap', error_msg, 0, 10)
+            self.iface.messageBar().pushMessage('gison3dmap', error_msg, Qgis.MessageLevel.Info, 10)
 
     def sendLayer(self):
         """Function to send active layer or layer group to gison3dmap"""
         current_node = self.tree_view.currentNode()
 
-        if current_node.nodeType() == 1:
+        if QgsLayerTree.isLayer(current_node):
             #In this case the node is a QgsLayerTree
             #One single layer will be projected
             layer = current_node.layer()
             group_layers = [layer]
 
-        elif current_node.nodeType() == 0:
+        elif QgsLayerTree.isGroup(current_node):
             #In this case the node is a QgsLayerGroup
             #All visible layers with the group should be projected
             layers_tree = current_node.findLayers()
             group_layers = [layer.layer() for layer in layers_tree if layer.isVisible()]
 
         else:
-            group_layers = None
+            return
 
-        commands = list()
-
-        if self.cfg.clear_before_draw_map:
-            commands.append('CLEAR')
-
-        for layer in group_layers[::-1]: # [::-1] is used to reverse the order of layers to project
-            # Try to get the legend from layer
-            try:
-                layer_legend = get_layer_legend(layer)
-            except AttributeError:
-                layer_legend = None
-
-            if layer.type() == layer.VectorLayer and layer_legend:
-                commands.append('DEFINELAYER ' + define_layer(layer))
-                commands.append('LEGEND ' + layer_legend)
-                commands.append('LAYERSQL ' + layer.name() + ', ' + get_layer_filter(layer))
-
-            elif layer.type() == layer.RasterLayer and layer_legend:
-                commands.append('DEFINEGRID ' + layer.name() + ',' + layer_legend)
-                commands.append('GRID ' + layer.name())
-            else:
-                error_msg = 'The following layer is not compatible with gison3dmap: ' + layer.name()
-                self.iface.messageBar().pushMessage('gison3dmao', error_msg, 0, 10)
-
-        commands.append('DRAW')
-
-        tocontroller.send_messages(commands)
+        self._send_layers(group_layers)
 
     def sendMap(self):
         """Function to send all visible layers to gison3dmap"""
-        visible_layers = self.canvas.layers()
+        self._send_layers(self.canvas.layers())
+
+    def populateThemeMenu(self):
+        """Fill the theme dropdown with the current project's map themes"""
+        self.theme_menu.clear()
+        themes = QgsProject.instance().mapThemeCollection().mapThemes()
+        if not themes:
+            self.theme_menu.addAction(self.tr('(sem temas no projeto)')).setEnabled(False)
+        for name in themes:
+            self.theme_menu.addAction(name).triggered.connect(lambda checked=False, n=name: self.renderTheme(n))
+
+    def renderTheme(self, name):
+        """Activate map theme `name`, send its layers to gison3dmap, then restore the previous layer state"""
+        project = QgsProject.instance()
+        themes = project.mapThemeCollection()
+        root = project.layerTreeRoot()
+        model = self.tree_view.layerTreeModel()
+        tmp_name = '__gison3dmap_restore__'
+
+        saved = themes.createThemeFromCurrentState(root, model)
+        themes.applyTheme(name, root, model)  # applies visibility and per-layer styles
+        try:
+            # theme's own ordered list: canvas.layers() is only updated later by the canvas bridge
+            self._send_layers(themes.mapThemeVisibleLayers(name))
+        finally:
+            themes.insert(tmp_name, saved)
+            themes.applyTheme(tmp_name, root, model)
+            themes.removeMapTheme(tmp_name)
+
+    def _send_layers(self, layers):
+        """Build and send the commands to project `layers` (top-to-bottom order) in gison3dmap"""
         commands = list()
 
         if self.cfg.clear_before_draw_map:
@@ -367,25 +381,24 @@ class gison3dmap:
 
         # Since last defined layer will be projected above the other, we need to iterate the
         # Visible layer at the inverse order,i.e., bottom to top. That's why [::-1] was used
-        for layer in visible_layers[::-1]:
-            layer_legend = get_layer_legend(layer)
+        for layer in layers[::-1]:
             try:
-                 layer_legend = get_layer_legend(layer)
+                layer_legend = get_layer_legend(layer)
             except AttributeError:
                 layer_legend = None
 
-            if layer.type() == layer.VectorLayer and layer_legend:
+            if isinstance(layer, QgsVectorLayer) and layer_legend:
                 commands.append('DEFINELAYER ' + define_layer(layer))
                 commands.append('LEGEND ' + layer_legend)
                 commands.append('LAYERSQL ' + layer.name() + ', ' + get_layer_filter(layer))
 
-            elif layer.type() == layer.RasterLayer and layer_legend:
+            elif isinstance(layer, QgsRasterLayer) and layer_legend:
                 commands.append('DEFINEGRID ' + layer.name() + ',' + layer_legend)
                 commands.append('GRID ' + layer.name())
 
             else:
                 error_msg = 'The following layer is not compatible with gison3dmap: ' + layer.name()
-                self.iface.messageBar().pushMessage('gison3dmap', error_msg, 0, 10)
+                self.iface.messageBar().pushMessage('gison3dmap', error_msg, Qgis.MessageLevel.Info, 10)
 
         commands.append('DRAW')
 
@@ -407,9 +420,8 @@ class gison3dmap:
         # show the dialog
         self.send_commands_dlg.show()
         # Run the dialog event loop
-        # result = self.dlg.exec_()
         # See if OK was pressed
-        if self.send_commands_dlg.exec_():
+        if self.send_commands_dlg.exec():
             command = self.send_commands_dlg.comboBox.currentText()
             commands = [command]
             tocontroller.send_messages(commands)
@@ -421,7 +433,7 @@ class gison3dmap:
         # show the dialog
         self.config_dlg.show()
         # Run the dialog event loop
-        result = self.config_dlg.exec_()
+        result = self.config_dlg.exec()
 
         # If OK was pressed save dialog values to settings
         if result:

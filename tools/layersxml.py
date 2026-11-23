@@ -23,7 +23,7 @@
 import xml.etree.ElementTree as ET
 import re
 
-from qgis.core import QgsVectorLayer
+from qgis.core import QgsVectorLayer, QgsRasterLayer, QgsTextBackgroundSettings
 
 import gison3dmap.tools.utils as utils
 import gison3dmap.tools.config as config
@@ -85,10 +85,10 @@ def get_layer_legend(layer):
             else:
                 print('This renderer is not supported by gison3dmap')
 
-            if layer.labelsEnabled():
+            # only simple labeling is supported (rule-based has no single settings object)
+            if layer.labelsEnabled() and layer.labeling() and layer.labeling().type() == 'simple':
                 label_layer = ET.SubElement(layer_legend, 'LabelLayer')
-                label_settings = QgsPalLayerSettings.fromLayer(layer)
-                set_label(label_layer, layer.name(), label_settings)
+                set_label(label_layer, layer.name(), layer.labeling().settings())
 
     elif isinstance(layer, QgsRasterLayer):
         renderer = layer.renderer()
@@ -221,7 +221,7 @@ def set_break(legend, value_break, layer_alpha):
     :param value_break: range or category object
     """
     symbol = value_break.symbol()
-    alpha_factor = symbol.alpha() * layer_alpha
+    alpha_factor = symbol.opacity() * layer_alpha
 
     symbol_layer = symbol.symbolLayers()[0]
     layer_type = symbol_layer.layerType()
@@ -302,8 +302,9 @@ def set_label(label_layer, layer_name, lab_set):
     label_layer.set('Activo', 'True')
     label_layer.set('ExpressaoActiva', is_exp_enable)
     if lab_set.scaleVisibility:
-        min_scale = str(lab_set.scaleMin)
-        max_scale = str(lab_set.scaleMax)
+        # QGIS 3+: minimumScale is the most zoomed-out denominator (largest number)
+        min_scale = str(lab_set.maximumScale)
+        max_scale = str(lab_set.minimumScale)
     else:
         min_scale = '0'
         max_scale = '1.79769313486232E+308'
@@ -313,23 +314,23 @@ def set_label(label_layer, layer_name, lab_set):
     label_layer.set('CollisionBufferW', '0')
     label_layer.set('CollisionBufferH', '0')
 
+    text_format = lab_set.format()
     cor_fundo = ET.SubElement(label_layer, 'CorFundo')
-    c = lab_set.textColor
 
     # Check if Background option is On
-    if lab_set.shapeDraw:
+    if text_format.background().enabled():
         # Currently gison3dmap only supports Rectangular Shape
-        if lab_set.shapeType == 0:
+        if text_format.background().type() == QgsTextBackgroundSettings.ShapeType.ShapeRectangle:
             #qglab_set.shapeFillColor # FIXME:: Need to convert to this kind of colors
             cor_fundo.set('Cor', '16777215') #hardcoded as White
         else:
             print('The label background type is not supported. Choose Rectangular instead.')
 
-    if lab_set.bufferDraw:
+    if text_format.buffer().enabled():
         halo = ET.SubElement(label_layer, 'halo')
         #halo.set('HaloCor', str(lab_set.bufferColor)) FIXME:: Need to convert color to
         halo.set('HaloCor', "16777215") # hardcoded as white
-        halo.set('HaloTamanho', utils.mm2px(lab_set.bufferSize))
+        halo.set('HaloTamanho', utils.mm2px(text_format.buffer().size()))
 
     offset = ET.SubElement(label_layer, 'Offset')
     # This assumes that we are using mm.
@@ -337,12 +338,13 @@ def set_label(label_layer, layer_name, lab_set):
     offset.set('OffsetY', utils.mm2px(lab_set.yOffset))
 
     fonte = ET.SubElement(label_layer, 'Fonte')
-    fonte.set('Tamanho', '{:.1f}'.format(lab_set.textFont.pointSizeF()))
-    fonte.set('Nome', lab_set.textFont.family())
-    fonte.set('StrikeOut', str(lab_set.textFont.strikeOut()))
-    fonte.set('Underline', str(lab_set.textFont.underline()))
-    fonte.set('Bold', str(lab_set.textFont.bold()))
-    fonte.set('Italic', str(lab_set.textFont.italic()))
+    font = text_format.font()
+    fonte.set('Tamanho', '{:.1f}'.format(text_format.size()))
+    fonte.set('Nome', font.family())
+    fonte.set('StrikeOut', str(font.strikeOut()))
+    fonte.set('Underline', str(font.underline()))
+    fonte.set('Bold', str(font.bold()))
+    fonte.set('Italic', str(font.italic()))
 
 
 def define_layer(layer):
@@ -356,7 +358,7 @@ def define_layer(layer):
     source = cfg.do_file_mapping(source)
 
     # If layer is vectorlayer get storage type
-    if layer.type() == layer.VectorLayer:
+    if isinstance(layer, QgsVectorLayer):
         # provider_type = provider.storageType() #FIXME:: Make it work for other providers
         provider_type = 'SHP' # Hardcoded for shapefile only
         result = layer_name + ',' + provider_type + ',' + source

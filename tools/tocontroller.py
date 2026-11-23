@@ -42,19 +42,23 @@ def send_messages(messages=[]):
     if cfg.log:
         global f
 
-        #Compose filename from current date
+        # Compose filename from current date
         now = datetime.datetime.now()
         file_name = now.strftime('%Y-%m-%d.txt')
 
-        f = open(os.path.join(cfg.log_path,file_name),'a+')
+        f = open(os.path.join(cfg.log_path, file_name), 'a+')
 
     for message in messages:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(5.0)
         try:
             s.connect(ip_port)
-            s.send(message.encode('utf-16'))
+            s.send((message + '\n\n').encode('utf-16'))  # server expects two line breaks per command
             report(message)
+            # Receive and report the server's response
+            response = s.recv(1024)  # Buffer size in bytes — adjust if needed
+            if response:
+                report('Server response: {}'.format(response.decode('utf-16')))
         except UnicodeDecodeError as e:
             error_msg = 'UnicodeDecodeError: {}'.format(str(e))
             report(error_msg)
@@ -85,18 +89,19 @@ def report(message):
     except:
         pass
 
+
 # Tests
 if __name__ == '__main__':
 
-    TCP_IP = '192.168.56.1'
+    TCP_IP = 'fw.aldape.pt'
     TCP_PORT = 9991
     BUFFER_SIZE = 256
-    MESSAGE = 'traço'.encode('utf-16')
+    MESSAGE = 'traço\n\n'.encode('utf-16')
 
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.connect((TCP_IP, TCP_PORT))
     s.send(MESSAGE)
 
-    #data = s.recv(BUFFER_SIZE)
-    #print "received data:", data
+    data = s.recv(BUFFER_SIZE)
+    print("received data:", data)
     s.close()
