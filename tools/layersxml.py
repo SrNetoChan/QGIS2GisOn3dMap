@@ -7,7 +7,7 @@
                               -------------------
         begin                : 2015-07-24
         git sha              : $Format:%H$
-        copyright            : (C) 2015 by Alexandre Neto (for CCC Geomática)
+        copyright            : (C) 2015-2026 by Alexandre Neto (for CCC Geomática)
         email                : alex.f.neto@gmail.com
  ***************************************************************************/
 
@@ -382,3 +382,25 @@ def get_layer_filter(layer):
         s = s.replace("'" , '"')
         s = s.replace('!=' , '<>')
         return s
+
+
+def layers_commands(layers):
+    """Projection commands for `layers` (top-to-bottom order) and the names of layers gison3dmap can't show"""
+    commands, skipped = [], []
+    # last defined layer is projected on top, so define them bottom to top
+    for layer in layers[::-1]:
+        try:
+            layer_legend = get_layer_legend(layer)
+        except AttributeError:
+            layer_legend = None
+
+        if isinstance(layer, QgsVectorLayer) and layer_legend:
+            commands.append('DEFINELAYER ' + define_layer(layer))
+            commands.append('LEGEND ' + layer_legend)
+            commands.append('LAYERSQL ' + layer.name() + ', ' + get_layer_filter(layer))
+        elif isinstance(layer, QgsRasterLayer) and layer_legend:
+            commands.append('DEFINEGRID ' + layer.name() + ',' + layer_legend)
+            commands.append('GRID ' + layer.name())
+        else:
+            skipped.append(layer.name())
+    return commands, skipped

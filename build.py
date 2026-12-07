@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 NAME = 'gison3dmap'
-INCLUDE = ['*.py', '*.ui', 'metadata.txt', 'icons/*', 'help/*.resx', 'i18n/*', 'tools/*.py']
+INCLUDE = ['*.py', '*.ui', 'metadata.txt', 'icons/*', 'help/*.resx', 'i18n/*', 'tools/*.py', 'processing_provider/*.py']
 EXCLUDE = {'build.py'}
 
 meta = configparser.ConfigParser()

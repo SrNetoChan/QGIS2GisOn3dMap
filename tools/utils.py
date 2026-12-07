@@ -7,7 +7,7 @@
                              -------------------
         begin                : 2015-07-24
         git sha              : $Format:%H$
-        copyright            : (C) 2015 by Alexandre Neto (for CCC Geomática)
+        copyright            : (C) 2015-2026 by Alexandre Neto (for CCC Geomática)
         email                : alex.f.neto@gmail.com
  ***************************************************************************/
 
@@ -22,6 +22,7 @@
 """
 
 import random
+from contextlib import contextmanager
 import gison3dmap.tools.config as config
 
 
@@ -114,3 +115,19 @@ if __name__ == '__main__':
     print(rgba2argb('101,102,103,127'))
     print(mm2px('0.54'))
     print(random_color())
+
+
+@contextmanager
+def theme_applied(project, name, model):
+    """Apply map theme `name` (visibility and styles) for the block, then restore the previous layer state"""
+    themes = project.mapThemeCollection()
+    root = project.layerTreeRoot()
+    tmp_name = '__gison3dmap_restore__'
+    saved = themes.createThemeFromCurrentState(root, model)
+    themes.applyTheme(name, root, model)
+    try:
+        yield
+    finally:
+        themes.insert(tmp_name, saved)
+        themes.applyTheme(tmp_name, root, model)
+        themes.removeMapTheme(tmp_name)

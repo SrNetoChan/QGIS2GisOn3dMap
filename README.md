@@ -22,6 +22,10 @@ Search for gison3dmap and check the corresponding checkbox.
 
 Once the plugin is installed, there will be a toolbar with all gison3dmap tools. If not visible, activate it in `View > Toolbars > gison3dmap`.
 
+### Criar Apresentação
+
+The `Criar Apresentação` button (also in the Processing Toolbox under gison3dmap) creates a presentation folder for the Android client, with one map per project map theme. Name the themes with an order prefix, e.g. `01-Enquadramento`. To create the multimedia images, choose a print layout: each theme is applied and the layout is exported to `_mm_images`. Existing images and edited `TITLE`s in the map `.ini` files are kept when the presentation is recreated.
+
 ## Plugin Structure and functionality
 
 ### Structure

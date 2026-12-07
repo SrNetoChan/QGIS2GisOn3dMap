@@ -7,7 +7,7 @@
                               -------------------
         begin                : 2015-07-24
         git sha              : $Format:%H$
-        copyright            : (C) 2015 by Alexandre Neto (for CCC Geomática)
+        copyright            : (C) 2015-2026 by Alexandre Neto (for CCC Geomática)
         email                : alex.f.neto@gmail.com
  ***************************************************************************/
 
@@ -27,12 +27,13 @@ from qgis.PyQt.QtWidgets import QAction, QMenu, QToolButton
 from qgis.PyQt.QtGui import QIcon
 
 from qgis.core import (Qgis, QgsApplication, QgsProject, QgsLayerTree,
-                       QgsVectorLayer, QgsRasterLayer)
+                       QgsVectorLayer)
 
 from gison3dmap.gison3dmap_dialog import gison3dmapDialog
 from gison3dmap.config_dialog import configDialog
-from gison3dmap.tools.layersxml import get_layer_legend, define_layer, get_layer_filter
+from gison3dmap.tools.layersxml import get_layer_legend, define_layer, layers_commands
 from gison3dmap.tools import tocontroller, utils
+from gison3dmap.processing_provider.provider import Provider
 import gison3dmap.tools.config as config
 
 
@@ -76,6 +77,12 @@ class gison3dmap:
 
         # Save reference from shared configuration instance
         self.cfg = config.shared
+
+        self.provider = None
+
+    def initProcessing(self):
+        self.provider = Provider()
+        QgsApplication.processingRegistry().addProvider(self.provider)
 
     # noinspection PyMethodMayBeStatic
     def tr(self, message):
@@ -167,6 +174,7 @@ class gison3dmap:
 
     def initGui(self):
         """Create the menu entries and toolbar icons inside the QGIS GUI."""
+        self.initProcessing()
 
         self.send_Selection_action = self.add_action(
             QIcon(os.path.join(self.plugin_dir, 'icons', 'cmdAddSelection.png')),
@@ -212,6 +220,12 @@ class gison3dmap:
         self.theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.actions.append(self.toolbar.addWidget(self.theme_button))
 
+        self.add_action(
+            QgsApplication.getThemeIcon('/mActionNewReport.svg'),
+            text=self.tr('Criar Apresentação'),
+            callback=self.createPresentation,
+            parent=self.iface.mainWindow())
+
         # connect signals for button behavior
         self.iface.currentLayerChanged.connect(self.toggle)
         self.canvas.selectionChanged.connect(self.toggle)
@@ -226,6 +240,7 @@ class gison3dmap:
             self.iface.removeToolBarIcon(action)
         # remove the toolbar
         del self.toolbar
+        QgsApplication.processingRegistry().removeProvider(self.provider)
 
     def toggle(self):
         """
@@ -357,20 +372,9 @@ class gison3dmap:
     def renderTheme(self, name):
         """Activate map theme `name`, send its layers to gison3dmap, then restore the previous layer state"""
         project = QgsProject.instance()
-        themes = project.mapThemeCollection()
-        root = project.layerTreeRoot()
-        model = self.tree_view.layerTreeModel()
-        tmp_name = '__gison3dmap_restore__'
-
-        saved = themes.createThemeFromCurrentState(root, model)
-        themes.applyTheme(name, root, model)  # applies visibility and per-layer styles
-        try:
+        with utils.theme_applied(project, name, self.tree_view.layerTreeModel()):
             # theme's own ordered list: canvas.layers() is only updated later by the canvas bridge
-            self._send_layers(themes.mapThemeVisibleLayers(name))
-        finally:
-            themes.insert(tmp_name, saved)
-            themes.applyTheme(tmp_name, root, model)
-            themes.removeMapTheme(tmp_name)
+            self._send_layers(project.mapThemeCollection().mapThemeVisibleLayers(name))
 
     def _send_layers(self, layers):
         """Build and send the commands to project `layers` (top-to-bottom order) in gison3dmap"""
@@ -379,26 +383,11 @@ class gison3dmap:
         if self.cfg.clear_before_draw_map:
             commands.append('CLEAR')
 
-        # Since last defined layer will be projected above the other, we need to iterate the
-        # Visible layer at the inverse order,i.e., bottom to top. That's why [::-1] was used
-        for layer in layers[::-1]:
-            try:
-                layer_legend = get_layer_legend(layer)
-            except AttributeError:
-                layer_legend = None
-
-            if isinstance(layer, QgsVectorLayer) and layer_legend:
-                commands.append('DEFINELAYER ' + define_layer(layer))
-                commands.append('LEGEND ' + layer_legend)
-                commands.append('LAYERSQL ' + layer.name() + ', ' + get_layer_filter(layer))
-
-            elif isinstance(layer, QgsRasterLayer) and layer_legend:
-                commands.append('DEFINEGRID ' + layer.name() + ',' + layer_legend)
-                commands.append('GRID ' + layer.name())
-
-            else:
-                error_msg = 'The following layer is not compatible with gison3dmap: ' + layer.name()
-                self.iface.messageBar().pushMessage('gison3dmap', error_msg, Qgis.MessageLevel.Info, 10)
+        layer_commands, skipped = layers_commands(layers)
+        commands += layer_commands
+        for name in skipped:
+            error_msg = 'The following layer is not compatible with gison3dmap: ' + name
+            self.iface.messageBar().pushMessage('gison3dmap', error_msg, Qgis.MessageLevel.Info, 10)
 
         commands.append('DRAW')
 
@@ -425,6 +414,11 @@ class gison3dmap:
             command = self.send_commands_dlg.comboBox.currentText()
             commands = [command]
             tocontroller.send_messages(commands)
+
+    def createPresentation(self):
+        """Open the Processing dialog of the Criar Apresentação algorithm"""
+        import processing
+        processing.execAlgorithmDialog('gison3dmap:criarapresentacao')
 
     def configuration(self):
         """Function to execute configuration dialog"""
