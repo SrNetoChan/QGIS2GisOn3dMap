@@ -22,12 +22,9 @@
 """
 # Criar Apresentação: a gison3dmap presentation folder from the map themes
 import os
-import re
-import unicodedata
 
 from qgis.core import (
     Qgis,
-    QgsLayerTreeModel,
     QgsLayoutExporter,
     QgsProcessingAlgorithm,
     QgsProcessingException,
@@ -39,30 +36,11 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QCoreApplication
 
-from gison3dmap.tools import utils
-from gison3dmap.tools.layersxml import layers_commands
+from gison3dmap.tools.layersxml import theme_commands
+from gison3dmap.tools.utils import file_name, write_lines
 import gison3dmap.tools.config as config
 
 cfg = config.shared
-
-
-def file_name(theme):
-    """Theme name usable as file name and TITLE.
-
-    No accents, no spaces and no characters Windows forbids in file names.
-    """
-    name = unicodedata.normalize('NFKD', theme)
-    name = name.encode('ascii', 'ignore').decode('ascii')
-    name = re.sub(r'\s+', '_', name.strip())
-    return re.sub(r'[<>:"/\\|?*]', '', name)
-
-
-def write_lines(path, lines):
-    # same as the files the server and Android client read: ANSI, Windows line ends
-    with open(
-        path, 'w', encoding='cp1252', errors='replace', newline='\r\n'
-    ) as f:
-        f.write('\n'.join(lines) + '\n')
 
 
 def existing_title(ini_path):
@@ -249,35 +227,21 @@ class CreatePresentation(QgsProcessingAlgorithm):
             ],
         )
 
-        model = QgsLayerTreeModel(project.layerTreeRoot())
-        for i, theme in enumerate(theme_names):
-            if feedback.isCanceled():
-                break
-
-            name = file_name(theme)
-            feedback.pushInfo(theme)
+        for theme, name, commands in theme_commands(project, feedback):
             cmds_map_path = os.path.join(root, '_cmds_map', name + '.txt')
             image_path = os.path.join(root, '_mm_images', name + '.png')
             ini_path = os.path.join(root, name + '.ini')
+            write_lines(cmds_map_path, commands)
 
-            with utils.theme_applied(project, theme, model):
-                layers = themes.mapThemeVisibleLayers(theme)
-                commands, skipped = layers_commands(layers)
-                for layer_name in skipped:
-                    feedback.pushWarning(
-                        self.tr('Camada não compatível com gison3dmap: ') + layer_name
+            export_image = recreate or not os.path.exists(image_path)
+            if show_mm and layout is not None and export_image:
+                result = QgsLayoutExporter(layout).exportToImage(
+                    image_path, QgsLayoutExporter.ImageExportSettings()
+                )
+                if result != QgsLayoutExporter.ExportResult.Success:
+                    feedback.reportError(
+                        self.tr('Erro ao exportar a imagem ') + image_path
                     )
-                write_lines(cmds_map_path, commands)
-
-                export_image = recreate or not os.path.exists(image_path)
-                if show_mm and layout is not None and export_image:
-                    result = QgsLayoutExporter(layout).exportToImage(
-                        image_path, QgsLayoutExporter.ImageExportSettings()
-                    )
-                    if result != QgsLayoutExporter.ExportResult.Success:
-                        feedback.reportError(
-                            self.tr('Erro ao exportar a imagem ') + image_path
-                        )
 
             map_commands = ['CLEAR'] if clear else []
             map_commands.append('EXECUTE ' + cfg.do_file_mapping(cmds_map_path))
@@ -291,8 +255,6 @@ class CreatePresentation(QgsProcessingAlgorithm):
             ini_lines += ['MAP=' + c for c in map_commands]
             write_lines(ini_path, ini_lines)
             write_lines(os.path.join(root, '_cmds', name + '.txt'), map_commands)
-
-            feedback.setProgress(100 * (i + 1) / len(theme_names))
 
         if recreate and not feedback.isCanceled():
             names = {file_name(t) for t in theme_names}

@@ -220,6 +220,13 @@ class gison3dmap:
         self.theme_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.actions.append(self.toolbar.addWidget(self.theme_button))
 
+        self.actions.append(self.toolbar.addSeparator())
+        self.add_action(
+            QgsApplication.getThemeIcon('/mActionFileSaveAs.svg'),
+            text=self.tr('Gerar ficheiros de comandos'),
+            callback=self.generateCommands,
+            parent=self.iface.mainWindow())
+
         self.add_action(
             QgsApplication.getThemeIcon('/mActionNewReport.svg'),
             text=self.tr('Criar Apresentação'),
@@ -414,6 +421,11 @@ class gison3dmap:
             command = self.send_commands_dlg.comboBox.currentText()
             commands = [command]
             tocontroller.send_messages(commands)
+
+    def generateCommands(self):
+        """Open the Processing dialog of the Gerar ficheiros de comandos algorithm"""
+        import processing
+        processing.execAlgorithmDialog('gison3dmap:gerarficheiroscomandos')
 
     def createPresentation(self):
         """Open the Processing dialog of the Criar Apresentação algorithm"""

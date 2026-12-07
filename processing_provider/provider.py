@@ -26,6 +26,7 @@ from qgis.core import QgsProcessingProvider
 from qgis.PyQt.QtGui import QIcon
 
 from .create_presentation import CreatePresentation
+from .generate_commands import GenerateCommands
 
 
 class Provider(QgsProcessingProvider):
@@ -33,6 +34,7 @@ class Provider(QgsProcessingProvider):
 
     def loadAlgorithms(self):
         self.addAlgorithm(CreatePresentation())
+        self.addAlgorithm(GenerateCommands())
         # add additional algorithms here
 
     def id(self):

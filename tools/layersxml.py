@@ -23,13 +23,20 @@
 import xml.etree.ElementTree as ET
 import re
 
-from qgis.core import QgsVectorLayer, QgsRasterLayer, QgsTextBackgroundSettings
+from qgis.core import (
+    QgsLayerTreeModel,
+    QgsRasterLayer,
+    QgsTextBackgroundSettings,
+    QgsVectorLayer,
+)
+from qgis.PyQt.QtCore import QCoreApplication
 
 import gison3dmap.tools.utils as utils
 import gison3dmap.tools.config as config
 
 # Get current settings from the config module
 cfg = config.shared
+
 
 def get_layer_legend(layer):
     """
@@ -151,7 +158,6 @@ def get_layer_legend(layer):
     # all elements must be represented in on single line, so remove inconvenient end of line characters
     xml_string = xml_string.replace('\n', '')
     return xml_string
-
 
 
 def set_vector_legend(legend, alpha_factor, symbol_layer=None):
@@ -404,3 +410,30 @@ def layers_commands(layers):
         else:
             skipped.append(layer.name())
     return commands, skipped
+
+
+def theme_commands(project, feedback):
+    """Apply each map theme in turn and yield (theme, file name, layer commands).
+
+    The theme stays applied while the caller handles the yielded item; the
+    previous layer state is restored before the next theme.
+    """
+    themes = project.mapThemeCollection()
+    theme_names = themes.mapThemes()
+    model = QgsLayerTreeModel(project.layerTreeRoot())
+    for i, theme in enumerate(theme_names):
+        if feedback.isCanceled():
+            break
+        feedback.pushInfo(theme)
+        with utils.theme_applied(project, theme, model):
+            layers = themes.mapThemeVisibleLayers(theme)
+            commands, skipped = layers_commands(layers)
+            for layer_name in skipped:
+                feedback.pushWarning(
+                    QCoreApplication.translate(
+                        'gison3dmap', 'Camada não compatível com gison3dmap: '
+                    )
+                    + layer_name
+                )
+            yield theme, utils.file_name(theme), commands
+        feedback.setProgress(100 * (i + 1) / len(theme_names))

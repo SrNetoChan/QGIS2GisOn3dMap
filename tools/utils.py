@@ -22,6 +22,8 @@
 """
 
 import random
+import re
+import unicodedata
 from contextlib import contextmanager
 import gison3dmap.tools.config as config
 
@@ -115,6 +117,25 @@ if __name__ == '__main__':
     print(rgba2argb('101,102,103,127'))
     print(mm2px('0.54'))
     print(random_color())
+
+
+def file_name(theme):
+    """Theme name usable as file name and TITLE.
+
+    No accents, no spaces and no characters Windows forbids in file names.
+    """
+    name = unicodedata.normalize('NFKD', theme)
+    name = name.encode('ascii', 'ignore').decode('ascii')
+    name = re.sub(r'\s+', '_', name.strip())
+    return re.sub(r'[<>:"/\\|?*]', '', name)
+
+
+def write_lines(path, lines):
+    # same as the files the server and Android client read: ANSI, Windows line ends
+    with open(
+        path, 'w', encoding='cp1252', errors='replace', newline='\r\n'
+    ) as f:
+        f.write('\n'.join(lines) + '\n')
 
 
 @contextmanager
