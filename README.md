@@ -7,17 +7,11 @@ layers into a 3d scale model.
 
 ##Installation
 
-###Linux
-On linux machines, use the terminal to the local repository root directory and run:
+Build the plugin zip from the repository root:
 
-`Make deploy`
- 
-This will automaticly copy all needed files into the user's QGIS Plugin folder
-(~/.qgis2/python/plugins/gison3dmap).
+`python3 build.py`
 
-###Windows
-Copy all files into the user's QGIS Plugin folder on a folder called gison3dmap
-(c:\users\name_of_user\.qgis2\python\plugins\gison3dmap)
+This creates `dist/gison3dmap-<version>.zip`. In QGIS, use `Plugins > Manage and Install Plugins > Install from ZIP`.
 
 **Note**: After instalation, make sure that the plugin is active in QGIS. Use `Plugin > Install and manage Plugins`
 Search for gison3dmap and check the corresponding checkbox.
@@ -37,15 +31,10 @@ gison3dmap/
 |-- icons/
 |-- tools/
 ```
-Other subfolders were created automaticly by QGIS Plugin Builder to provide support, but were not
-fully implemented. They are useless for now, but were kept for future developing
-
 ```
 gison3dmap/
-|-- help/     --To build help files and documentation
-|-- i18n/     --To allow translations
-|-- scripts/  --Several script for deploying and publish the plugin
-|-- test/     --Unit tests
+|-- help/     --Server command help (.resx) used by the command dialog
+|-- i18n/     --Translations
 ```
 
 ### Current functionality and limitations
